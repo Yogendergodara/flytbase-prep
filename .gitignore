@@ -12,3 +12,7 @@ datasets/
 # frames tree (drop_missing_frames then quietly discards thousands of rows)
 train/ahc_manifest.jsonl
 train/vlm_text_corpus.jsonl
+
+# local AI assistant notes
+CLAUDE.md
+.claude/
