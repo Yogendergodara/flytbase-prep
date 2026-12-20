@@ -5,7 +5,7 @@ Governing rule (CLAUDE.md): report on held-out data, never on data trained
 on. This is that check for the AHC fine-tune, the same way scripts/ab_weights.py
 is that check for the aerial detector.
 
-    python train/eval_ahc_vlm.py --adapter weights/qwen_ahc_lora \\
+    python train/eval_ahc_vlm.py --adapter weights/qwen25vl-ahc-lora-ckpt400 \\
         --manifest train/ahc_manifest.jsonl --base Qwen/Qwen2.5-VL-3B-Instruct
 
 Also runs the BASE model with zero-shot prompting on the same test events, so
@@ -15,7 +15,11 @@ same reasoning as the aerial detector's mandatory stock-vs-tuned A/B.
 import argparse
 import json
 import re
+import sys
 from collections import Counter, defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
 from finetune_ahc_vlm import AHC_CLASSES, AHC_PROMPT
 
@@ -133,7 +137,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--manifest", default="train/ahc_manifest.jsonl")
     ap.add_argument("--base", default="Qwen/Qwen2.5-VL-3B-Instruct")
-    ap.add_argument("--adapter", default="weights/qwen_ahc_lora")
+    ap.add_argument("--adapter", default="weights/qwen25vl-ahc-lora-ckpt400")
     ap.add_argument("--skip-base", action="store_true",
                     help="skip the zero-shot base-model comparison run (faster, "
                          "but then the adapter's number has nothing to compare against)")
@@ -157,7 +161,7 @@ def main():
           f"never trained on)")
 
     from transformers import AutoProcessor, Qwen2_5_VLForConditionalGeneration
-    from peft import PeftModel
+    from pipeline.ahc_lora import attach_lora, ensure_adapter
 
     def load_base():
         """Load the base the SAME way training did: 4-bit NF4.
@@ -226,26 +230,11 @@ def main():
         gc.collect()
         torch.cuda.empty_cache()
 
+    adapter_path = ensure_adapter(a.adapter)
     tuned_model = load_base()
-    tuned_model = PeftModel.from_pretrained(tuned_model, a.adapter)
+    tuned_model = attach_lora(tuned_model, adapter_path)
     tuned_model.eval()
-
-    # Verify the adapter actually attached to something. Unsloth remaps the
-    # base repo and transformers reorganised Qwen2.5-VL's submodule paths
-    # across 4.5x -> 5.x, so PeftModel.from_pretrained can load while
-    # matching ZERO target modules - in which case the "fine-tuned" score is
-    # just the base model again, and the verdict below is meaningless. Fail
-    # loudly instead of reporting a fake comparison.
-    n_lora = sum(1 for n, _ in tuned_model.named_modules() if "lora" in n.lower())
-    if n_lora == 0:
-        raise SystemExit(
-            f"[eval] the adapter at {a.adapter} matched NO modules in this base "
-            f"model - every 'fine-tuned' number would silently be the base "
-            f"model's. This usually means the base repo or the module naming "
-            f"differs from training. Re-check --base matches what "
-            f"finetune_ahc_vlm.py used.")
-    print(f"[eval] adapter attached: {n_lora} LoRA modules injected")
-    proc = load_proc(a.adapter)
+    proc = load_proc(adapter_path)
     results["finetuned"] = score(tuned_model, proc, test_rows,
                                  f"fine-tuned ({a.adapter})", a.frames_root, a.max_pixels, a.max_frames)
 

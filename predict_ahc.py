@@ -7,11 +7,11 @@ repo's own internal cascade format, which is not the submission schema.
 
     # whole-video prediction (Level 1: is_anomaly + class, no timestamps)
     python predict_ahc.py --videos datasets/AHC_full/test/videos \
-        --adapter weights/qwen_ahc_lora --out out/submission.csv
+        --adapter weights/qwen25vl-ahc-lora-ckpt400--out out/submission.csv
 
     # + temporal localisation (Levels 2-3: start/end filled in)
     python predict_ahc.py --videos datasets/AHC_full/test/videos \
-        --adapter weights/qwen_ahc_lora --localize --out out/submission.csv
+        --adapter weights/qwen25vl-ahc-lora-ckpt400--localize --out out/submission.csv
 
 Output columns match test/ground_truth.csv exactly:
     video_id,level,is_anomaly,class_name,start_time_sec,end_time_sec,description_summary
@@ -194,29 +194,28 @@ class AHCPredictor:
             raise RuntimeError("[predict] could not load the base model")
 
         self.zero_shot = True
-        if adapter and Path(adapter, "adapter_config.json").exists():
-            from peft import PeftModel
-            self.model = PeftModel.from_pretrained(self.model, adapter)
-            n_lora = sum(1 for n, _ in self.model.named_modules() if "lora" in n.lower())
-            if n_lora == 0:
-                # loading "successfully" while matching nothing would mean
-                # silently submitting base-model predictions labelled as
-                # fine-tuned - refuse rather than mislead
-                raise SystemExit(
-                    f"[predict] adapter at {adapter} matched NO modules - "
-                    f"predictions would silently be the base model's. Check "
-                    f"--base matches what training used.")
-            print(f"[predict] fine-tuned adapter loaded ({n_lora} LoRA modules)")
-            self.zero_shot = False
+        adapter_local = None
+        if adapter:
+            try:
+                from pipeline.ahc_lora import attach_lora, ensure_adapter
+                adapter_local = ensure_adapter(adapter)
+                self.model = attach_lora(self.model, adapter_local)
+                self.zero_shot = False
+            except Exception as e:
+                # missing folder: keep zero-shot. Zero-module attach must still fail.
+                if "matched NO modules" in str(e):
+                    raise
+                print(f"[predict] WARNING: adapter {adapter} not attached "
+                      f"({type(e).__name__}: {e}) - ZERO-SHOT base.")
         else:
-            print(f"[predict] WARNING: no adapter at {adapter} - using the "
-                  f"ZERO-SHOT base model. This still produces a valid "
-                  f"submission, but it is NOT your fine-tuned model.")
+            print("[predict] WARNING: no adapter - using the ZERO-SHOT base.")
 
         # prefer the processor training saved next to the adapter: Unsloth
         # mutates it (pixel bounds, padding side, chat template), and using
         # the stock one is a train/inference mismatch
-        src = adapter if (adapter and Path(adapter, "preprocessor_config.json").exists()) else base
+        src = adapter_local if (adapter_local and (
+            Path(adapter_local, "preprocessor_config.json").exists()
+            or Path(adapter_local, "processor_config.json").exists())) else base
         self.proc = AutoProcessor.from_pretrained(src)
         print(f"[predict] processor from {src}")
         self.model.eval()
@@ -298,9 +297,10 @@ def main():
     ap.add_argument("--videos", required=True,
                     help="folder of .mp4 files, or a videos.csv listing them")
     ap.add_argument("--base", default="Qwen/Qwen2.5-VL-3B-Instruct")
-    ap.add_argument("--adapter", default="weights/qwen_ahc_lora",
-                    help="fine-tuned LoRA. If absent, falls back to zero-shot "
-                         "and says so - a submittable file beats no file")
+    ap.add_argument("--adapter", default="weights/qwen25vl-ahc-lora-ckpt400",
+                    help="fine-tuned LoRA (local folder or Hub id; downloaded on "
+                         "first use). If it cannot be loaded, falls back to "
+                         "zero-shot and says so - a submittable file beats no file")
     ap.add_argument("--out", default="out/submission.csv")
     ap.add_argument("--max-pixels", type=int, default=401408)
     ap.add_argument("--max-frames", type=int, default=3,

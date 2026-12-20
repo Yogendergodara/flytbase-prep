@@ -125,6 +125,9 @@ vlm:
   max_new_tokens: 128
   temperature: 0.0         # deterministic judgements (0 -> do_sample=False)
   load_4bit: true          # KNOB: ~7GB fp16 -> ~2.5GB. Needs bitsandbytes+CUDA
+  # AHC LoRA on the 4-bit base (hackiit-neeraj/qwen25vl-ahc-lora-ckpt400).
+  # Used when backend: qwen. Folder is gitignored; first load downloads it.
+  adapter_path: weights/qwen25vl-ahc-lora-ckpt400
   smolvlm_model_id: HuggingFaceTB/SmolVLM2-2.2B-Instruct   # backend: smolvlm
   distilled_adapter_path: null   # KNOB: backend: qwen_distilled - path to
                                   # train/distill_vlm.py's --out directory.

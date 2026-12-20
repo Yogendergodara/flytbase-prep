@@ -42,4 +42,4 @@ open_clip_torch==2.29.0
 # requests                 - label_pseudo.py's teacher API calls
 # unsloth                  - 2x faster LoRA/QLoRA, Qwen2.5-VL support
 # trl                      - SFTTrainer
-# peft                     - loads the LoRA adapter at inference (qwen_distilled backend)
+peft==0.14.0               # attaches the AHC LoRA on the 4-bit Qwen base

@@ -162,9 +162,22 @@ class _HFVisionJudge:
 
 class QwenJudge(_HFVisionJudge):
     def __init__(self, cfg):
-        from transformers import Qwen2_5_VLForConditionalGeneration
+        from transformers import Qwen2_5_VLForConditionalGeneration, AutoProcessor
+        from pipeline.ahc_lora import attach_lora, ensure_adapter
         self._load(cfg, Qwen2_5_VLForConditionalGeneration, cfg["vlm"]["model_id"])
-        print(f"[vlm] Qwen2.5-VL loaded, 4-bit={self.quantized}")
+        adapter = cfg["vlm"].get("adapter_path")
+        if adapter:
+            path = ensure_adapter(adapter)
+            self.model = attach_lora(self.model, path)
+            self.model.eval()
+            from pathlib import Path
+            if Path(path, "processor_config.json").exists() or Path(
+                    path, "preprocessor_config.json").exists():
+                self.proc = AutoProcessor.from_pretrained(
+                    path, max_pixels=cfg["vlm"]["max_pixels"])
+                print(f"[vlm] processor loaded from adapter {path}")
+        print(f"[vlm] Qwen2.5-VL loaded, 4-bit={self.quantized}, "
+              f"adapter={adapter or 'none'}")
 
 
 class SmolVLMJudge(_HFVisionJudge):
@@ -194,8 +207,8 @@ class QwenDistilledJudge(_HFVisionJudge):
                 "vlm.backend=qwen_distilled needs vlm.distilled_adapter_path "
                 "set to train/distill_vlm.py's --out directory")
         self._load(cfg, Qwen2_5_VLForConditionalGeneration, cfg["vlm"]["model_id"])
-        from peft import PeftModel
-        self.model = PeftModel.from_pretrained(self.model, adapter_path)
+        from pipeline.ahc_lora import attach_lora
+        self.model = attach_lora(self.model, adapter_path)
         self.model.eval()
         print(f"[vlm] Qwen2.5-VL + distilled LoRA adapter loaded from {adapter_path}")
 
