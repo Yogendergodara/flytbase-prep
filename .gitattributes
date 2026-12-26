@@ -1,0 +1,2 @@
+# Design export, not source code: keep it out of GitHub's language statistics so the repo shows Python.
+out/design.html linguist-documentation=true
